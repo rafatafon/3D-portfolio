@@ -300,8 +300,10 @@ export default function Workspace() {
       finishIntro();
       return;
     }
-    // Also finish in background tabs, where rendering may be suspended.
-    const timeout = setTimeout(finishIntro, 4400);
+    // Also finish in background tabs, where rendering may be suspended. The
+    // intro runs on frame time (4 s, longer on a struggling phone), so leave it
+    // room to end on its own: cutting it short would snap the camera.
+    const timeout = setTimeout(finishIntro, 8000);
     return () => clearTimeout(timeout);
   }, [mode, reducedMotion, failed, finishIntro]);
 

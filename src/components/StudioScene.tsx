@@ -3,8 +3,11 @@
 import {
   Component,
   Suspense,
+  memo,
+  useCallback,
   useEffect,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -62,6 +65,17 @@ type Pose = {
   radius: number;
   target: THREE.Vector3;
 };
+// The longest step the intro may take in one frame. It advances by frame time,
+// not by the clock, so a frame dropped on a busy phone slows it for an instant
+// instead of making the camera jump.
+const INTRO_MS = 4000;
+const INTRO_MAX_STEP = 1000 / 15;
+// The intro waits until this many frames in a row arrive on time (30 fps, the
+// rate of iOS Low Power Mode, counts), so it never starts while the phone is
+// still busy uploading the scene. WARM_UP_MS caps the wait.
+const STEADY_FRAMES = 5;
+const STEADY_GAP = 40;
+const WARM_UP_MS = 900;
 type Flight = { from: Pose; to: Pose; start: number; duration: number };
 const scratch = { target: new THREE.Vector3(), position: new THREE.Vector3() };
 
@@ -103,7 +117,8 @@ function CameraRig({
   "mode" | "reset" | "height" | "reducedMotion" | "onIntroComplete"
 > & { frame: RefObject<HTMLDivElement | null> }) {
   const controls = useRef<CameraControls>(null);
-  const started = useRef<number | null>(null);
+  const introTime = useRef(0);
+  const introFrame = useRef<number | null>(null);
   const completed = useRef(false);
   // The desk height only matters for the eye level when entering the desktop.
   // Read it through a ref so changing the height in the room never re-runs
@@ -198,7 +213,8 @@ function CameraRig({
     const current = controls.current;
     if (!current) return;
     current.smoothTime = reducedMotion ? 0 : 0.6;
-    started.current = null;
+    introTime.current = 0;
+    introFrame.current = null;
     completed.current = false;
     flight.current = null;
     type Point = [number, number, number];
@@ -315,8 +331,10 @@ function CameraRig({
   useFrame(() => {
     if (mode !== "intro" || !controls.current || completed.current) return;
     const now = performance.now();
-    if (started.current === null) started.current = now;
-    const progress = Math.min((now - started.current) / 4000, 1);
+    if (introFrame.current !== null)
+      introTime.current += Math.min(now - introFrame.current, INTRO_MAX_STEP);
+    introFrame.current = now;
+    const progress = Math.min(introTime.current / INTRO_MS, 1);
     const eased = progress * progress * (3 - 2 * progress);
     const from = narrow ? [4.7, 2.6, 4.4] : [5.3, 2.8, 4.2];
     const x =
@@ -360,14 +378,35 @@ function Ready({
   onError: () => void;
 }) {
   const { gl, scene, camera, invalidate } = useThree();
+  const warming = useRef(false);
+  const lastFrame = useRef<number | null>(null);
+  const steady = useRef(0);
+  const finish = useCallback(() => {
+    if (!warming.current) return;
+    warming.current = false;
+    onReady();
+  }, [onReady]);
+  // Shaders are compiled, but the first draws still upload every texture and
+  // buffer. Keep drawing behind the preloader until frames arrive on time.
+  useFrame(() => {
+    if (!warming.current) return;
+    const now = performance.now();
+    const gap = lastFrame.current === null ? Infinity : now - lastFrame.current;
+    lastFrame.current = now;
+    steady.current = gap < STEADY_GAP ? steady.current + 1 : 0;
+    if (steady.current >= STEADY_FRAMES) finish();
+    else invalidate();
+  });
   useEffect(() => {
     let cancelled = false;
+    let cap: ReturnType<typeof setTimeout> | undefined;
     gl.compileAsync(scene, camera)
       .then(() => {
-        if (!cancelled) {
-          invalidate();
-          onReady();
-        }
+        if (cancelled) return;
+        warming.current = true;
+        // A timer, because a background tab draws no frames at all.
+        cap = setTimeout(finish, WARM_UP_MS);
+        invalidate();
       })
       .catch(() => {
         if (!cancelled) onError();
@@ -380,11 +419,80 @@ function Ready({
     canvas.addEventListener("webglcontextlost", lost);
     return () => {
       cancelled = true;
+      clearTimeout(cap);
       canvas.removeEventListener("webglcontextlost", lost);
     };
-  }, [gl, scene, camera, invalidate, onReady, onError]);
+  }, [gl, scene, camera, invalidate, finish, onError]);
   return null;
 }
+
+// Only the camera moves in this scene, except while the desk's height changes,
+// so the shadow map is drawn once and kept: redrawing it every frame doubled
+// the scene's geometry work. Anything that moves an object that casts a shadow
+// must set `gl.shadowMap.needsUpdate` (Desk does while its motor runs).
+function StillShadows() {
+  const gl = useThree((state) => state.gl);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl]);
+  return null;
+}
+
+// drei bakes the reflections and the floor shadow again on every render of
+// these two, even with `frames={1}`. Memoized, they are baked once and only
+// again when something they show has changed: the floor shadow follows the desk
+// on every frame while its motor runs.
+const Reflections = memo(function Reflections() {
+  return (
+    <Environment resolution={128} frames={1} environmentIntensity={0.5}>
+      <Lightformer
+        form="rect"
+        intensity={3}
+        position={[-4, 6, 4]}
+        scale={[8, 6, 1]}
+        target={[0, 1, 0]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={2}
+        position={[5, 4, 1]}
+        scale={[3, 6, 1]}
+        target={[0, 1, 0]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={1.5}
+        position={[0, 4, -5]}
+        scale={[8, 3, 1]}
+        target={[0, 1, 0]}
+      />
+    </Environment>
+  );
+});
+
+const FloorShadow = memo(function FloorShadow({
+  night,
+  moving,
+}: {
+  night: number;
+  moving: boolean;
+}) {
+  return (
+    <ContactShadows
+      position={[0, -0.013, 0]}
+      opacity={0.37 + 0.28 * night}
+      scale={12}
+      blur={2.3}
+      far={4}
+      resolution={512}
+      frames={moving ? Infinity : 1}
+    />
+  );
+});
 
 class SceneErrorBoundary extends Component<
   { children: ReactNode; onError: () => void },
@@ -402,12 +510,21 @@ class SceneErrorBoundary extends Component<
   }
 }
 
-export default function StudioScene(props: SceneProps) {
+function StudioScene(props: SceneProps) {
   const theme = getAmbience(props.ambience);
   // Ramp the fill light and contact shadows across the upper half of the
   // range instead of stepping at 75, so dragging the mood never pops.
   const night = THREE.MathUtils.clamp((props.ambience - 50) / 50, 0, 1);
   const frame = useRef<HTMLDivElement>(null);
+  const [deskMoving, setDeskMoving] = useState(false);
+  const { onHeight } = props;
+  const reportHeight = useCallback(
+    (cm: number, moving: boolean) => {
+      setDeskMoving(moving);
+      onHeight(cm, moving);
+    },
+    [onHeight],
+  );
   return (
     <SceneErrorBoundary onError={props.onError}>
       <div className="scene-frame" ref={frame} aria-hidden="true" />
@@ -449,34 +566,12 @@ export default function StudioScene(props: SceneProps) {
           color={theme.fill}
         />
         <Suspense fallback={null}>
-          <Environment resolution={128} frames={1} environmentIntensity={0.5}>
-            <Lightformer
-              form="rect"
-              intensity={3}
-              position={[-4, 6, 4]}
-              scale={[8, 6, 1]}
-              target={[0, 1, 0]}
-            />
-            <Lightformer
-              form="rect"
-              intensity={2}
-              position={[5, 4, 1]}
-              scale={[3, 6, 1]}
-              target={[0, 1, 0]}
-            />
-            <Lightformer
-              form="rect"
-              intensity={1.5}
-              position={[0, 4, -5]}
-              scale={[8, 3, 1]}
-              target={[0, 1, 0]}
-            />
-          </Environment>
+          <Reflections />
           <Desk
             waking={props.mode === "intro"}
             sleeping={props.mode === "loading"}
             height={props.height}
-            onHeight={props.onHeight}
+            onHeight={reportHeight}
             onDeskControl={props.onDeskControl}
             reducedMotion={props.reducedMotion}
             onEnter={props.onEnter}
@@ -487,16 +582,12 @@ export default function StudioScene(props: SceneProps) {
             controllerUsed={props.controllerUsed}
           />
           <SaylChair />
-          <ContactShadows
-            position={[0, -0.013, 0]}
-            opacity={0.37 + 0.28 * night}
-            scale={12}
-            blur={2.3}
-            far={4}
-            resolution={512}
-            frames={1}
+          <FloorShadow
             key={String(props.settledHeight)}
+            night={night}
+            moving={deskMoving}
           />
+          <StillShadows />
           <CameraRig {...props} frame={frame} />
           <Ready onReady={props.onReady} onError={props.onError} />
         </Suspense>
@@ -504,3 +595,7 @@ export default function StudioScene(props: SceneProps) {
     </SceneErrorBoundary>
   );
 }
+
+// Memoized: Workspace re-renders for its own interface (the preloader handoff,
+// the live height readout) without touching the scene.
+export default memo(StudioScene);

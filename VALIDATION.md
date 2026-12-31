@@ -293,3 +293,19 @@ Screenshots from the checks are in `.playwright-mcp/` (ignored local artifacts).
 - Fixed the name and mark rendering in regular weight: `next/og` bundles only Geist Regular, so Geist Regular and Bold now ship in `src/assets/share/` and are passed to `ImageResponse`.
 - Checked: the generated card (340 KB PNG) and the `og:image` of the home page and the four essays in the production build. How each app crops the card was not checked.
 - Known limitation: the still does not follow the scene. Retake it when the desk's models change.
+
+## Smoother opening scene on phones — 2026-12-30
+
+- Reported: the opening camera glide stutters on real phones, most of all from links opened inside Instagram. The in-app browser usually starts cold, so those visitors get the full load and the intro.
+- Causes found by profiling a production build in Chrome (390 × 760, touch, CPU slowed 4×): creasing the normals of millimetre-sized boxes froze the main thread for about 3 s, and the intro began 0.15 s after that freeze; the shadow map was redrawn on every frame although only the camera moves; the reflections and the floor shadow were baked again at 0, 50, and 950 ms into the intro; and the camera followed the clock, so any stall became a jump.
+- Changes: shared box geometries with fewer segments on parts too small to show them, a shadow map drawn on request, memoized reflections and floor shadow, a short warm-up behind the preloader, and an intro that advances by capped frame time.
+
+| Same profile, two runs each | Before | After |
+| --- | --- | --- |
+| Intro starts | 4.7–5.2 s | 2.0 s |
+| Longest main-thread block | 2.9–3.1 s | 0.25–0.28 s |
+| Draw calls per intro frame | 276 (574 on the re-bakes) | 150 |
+| Triangles per intro frame | 308k (617k on the re-bakes) | 120k |
+
+- Checked: day, night, and raised-desk screenshots at 390 × 760 and 1440 × 900 against the previous build differ in about 0.1% of pixels at most, along edges only; the desk's shadows follow it while it moves, reversing included, with no step when it stops; the room loads in Safari on the iOS 26.5 simulator; a 0.7 s stall mid-intro moves the picture about four times less; a tab that draws no frames for 13.5 s keeps its scene; return visits and reduced motion still skip the intro.
+- Not measured: a physical phone or Instagram's own browser. The Mac's GPU held 60 fps before and after, so the evidence for phones is the reduction in work, not a frame rate.
