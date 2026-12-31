@@ -39,6 +39,7 @@ pnpm start
 - `src/lib/content.ts`: profile, social links, projects, verified experience, and the résumé path (`public/Fredy-Maldonado-CV.pdf`).
 - `next.config.ts`: permanent redirects from the previous site's `/blog/<slug>` URLs to the `/writing/<slug>` pages, and the security headers.
 - `src/lib/seo.ts`, `src/app/robots.ts`, `src/app/sitemap.ts`, `src/app/opengraph-image.tsx`, `src/components/JsonLd.tsx`: what search engines and link previews read (canonical URL, titles and snippets, `robots.txt`, `sitemap.xml`, the share card, schema.org data).
+- `src/assets/share/`: what the share card is drawn from: a still of the 3D desk and the Geist fonts (SIL Open Font License, `Geist-LICENSE.txt`).
 - `src/lib/transitions.ts`: timings and easing for entering and leaving the desktop.
 - `src/lib/i18n.tsx`, `src/lib/strings.ts`, `src/components/LanguageToggle.tsx`: locale provider and hook, room/keypad strings in both languages, and the EN/ES toggle.
 - `src/lib/writing.json`: four complete imported articles, with publication dates and source URLs.

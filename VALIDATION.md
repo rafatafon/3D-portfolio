@@ -287,6 +287,13 @@ Screenshots from the checks are in `.playwright-mcp/` (ignored local artifacts).
 - Checked on the dev server: `/robots.txt` and `/sitemap.xml` serve the expected entries; the home page and an essay page carry canonical, `og:*`, `twitter:*`, and `application/ld+json` tags; the share image renders. `pnpm typecheck` and `pnpm build` pass.
 - Still to do by the owner: add the site to Google Search Console (a Domain property verified with a TXT record at the registrar, or a URL-prefix property verified with a meta tag, which can be added to the layout's `verification` field) and submit `https://fredymaldonado.com/sitemap.xml`.
 
+## Share card with the desk — 2026-12-30
+
+- Redrew the link-preview card (`opengraph-image.tsx`, 1200 × 630): the daylight backdrop and ink from `getAmbience(0)`, the fm. mark, name, role, and domain on the left, and a still of the 3D desk on the right. The still (`src/assets/share/desk.png`) is a transparent capture of the scene from the home camera in daylight, scaled to the size it is drawn at. The essays keep sharing the card, each with its own title and description.
+- Fixed the name and mark rendering in regular weight: `next/og` bundles only Geist Regular, so Geist Regular and Bold now ship in `src/assets/share/` and are passed to `ImageResponse`.
+- Checked: the generated card (340 KB PNG) and the `og:image` of the home page and the four essays in the production build. How each app crops the card was not checked.
+- Known limitation: the still does not follow the scene. Retake it when the desk's models change.
+
 ## Smoother opening scene on phones — 2026-12-30
 
 - Reported: the opening camera glide stutters on real phones, most of all from links opened inside Instagram. The in-app browser usually starts cold, so those visitors get the full load and the intro.
