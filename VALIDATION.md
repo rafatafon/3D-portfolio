@@ -286,3 +286,19 @@ Screenshots from the checks are in `.playwright-mcp/` (ignored local artifacts).
 - Added `robots.txt` (allow all, sitemap link) and `sitemap.xml` (the home page and the four essays, newest first, with the essays' publication dates), a canonical URL on every page, Open Graph and X card tags with a share image generated at build time (`opengraph-image.tsx`, 1200 × 630, the fm. mark, name, role, and domain on the room's dark ink), a title template, a description for each essay cut from its first paragraph, schema.org `Person` and `WebSite` data on the home page, and `BlogPosting` data on each essay page. Each opened note in the desktop now carries an "Open as a page" link to its `/writing/<slug>` page, so the essays are reachable from the home page by crawlers.
 - Checked on the dev server: `/robots.txt` and `/sitemap.xml` serve the expected entries; the home page and an essay page carry canonical, `og:*`, `twitter:*`, and `application/ld+json` tags; the share image renders. `pnpm typecheck` and `pnpm build` pass.
 - Still to do by the owner: add the site to Google Search Console (a Domain property verified with a TXT record at the registrar, or a URL-prefix property verified with a meta tag, which can be added to the layout's `verification` field) and submit `https://fredymaldonado.com/sitemap.xml`.
+
+## Smoother opening scene on phones — 2026-12-30
+
+- Reported: the opening camera glide stutters on real phones, most of all from links opened inside Instagram. The in-app browser usually starts cold, so those visitors get the full load and the intro.
+- Causes found by profiling a production build in Chrome (390 × 760, touch, CPU slowed 4×): creasing the normals of millimetre-sized boxes froze the main thread for about 3 s, and the intro began 0.15 s after that freeze; the shadow map was redrawn on every frame although only the camera moves; the reflections and the floor shadow were baked again at 0, 50, and 950 ms into the intro; and the camera followed the clock, so any stall became a jump.
+- Changes: shared box geometries with fewer segments on parts too small to show them, a shadow map drawn on request, memoized reflections and floor shadow, a short warm-up behind the preloader, and an intro that advances by capped frame time.
+
+| Same profile, two runs each | Before | After |
+| --- | --- | --- |
+| Intro starts | 4.7–5.2 s | 2.0 s |
+| Longest main-thread block | 2.9–3.1 s | 0.25–0.28 s |
+| Draw calls per intro frame | 276 (574 on the re-bakes) | 150 |
+| Triangles per intro frame | 308k (617k on the re-bakes) | 120k |
+
+- Checked: day, night, and raised-desk screenshots at 390 × 760 and 1440 × 900 against the previous build differ in about 0.1% of pixels at most, along edges only; the desk's shadows follow it while it moves, reversing included, with no step when it stops; the room loads in Safari on the iOS 26.5 simulator; a 0.7 s stall mid-intro moves the picture about four times less; a tab that draws no frames for 13.5 s keeps its scene; return visits and reduced motion still skip the intro.
+- Not measured: a physical phone or Instagram's own browser. The Mac's GPU held 60 fps before and after, so the evidence for phones is the reduction in work, not a frame rate.
