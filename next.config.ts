@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   devIndicators: false,
+  // Remind about security releases during dev and build (never upgrades itself).
+  experimental: { agentUpgrade: "security" },
   // Baseline hardening for a static site: no sniffing, no framing, a
   // conservative referrer, and no access to device features.
   async headers() {
