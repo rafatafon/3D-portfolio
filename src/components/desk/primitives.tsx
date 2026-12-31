@@ -1,7 +1,7 @@
 "use client";
 
-import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 // Shared building blocks for the procedural desk objects: a rounded box with
 // the standard material, and canvas-painted textures (the scene uses no
@@ -61,6 +61,62 @@ export function keyboardTexture(dark = false) {
   );
 }
 
+// The same rounded box drei's RoundedBox builds: an extruded rounded outline
+// with bevelled edges and creased normals. Creasing groups vertices in cells of
+// 0.01 units and compares every pair in a cell, so a millimetre-sized part, all
+// in one cell, costs far more than the desk top. drei also builds one per
+// instance, again on every Suspense retry: together that froze phones for
+// seconds right before the intro. Here each distinct box is built once and
+// shared for the life of the page, and parts too small to show their rounding
+// (a corner under 0.004 units, less than a pixel) get fewer segments.
+const EPS = 0.00001;
+const CREASE_ANGLE = 0.4;
+const TINY_CORNER = 0.004;
+const boxes = new Map<string, THREE.BufferGeometry>();
+
+function sharedBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  radius: number,
+) {
+  const key = [width, height, depth, radius].join();
+  let geometry = boxes.get(key);
+  if (!geometry) {
+    geometry = roundedBoxGeometry(width, height, depth, radius);
+    boxes.set(key, geometry);
+  }
+  return geometry;
+}
+
+function roundedBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  radius: number,
+) {
+  const shape = new THREE.Shape();
+  const r = radius - EPS;
+  const tiny = radius < TINY_CORNER;
+  const right = width - r * 2;
+  const top = height - r * 2;
+  shape.absarc(EPS, EPS, EPS, -Math.PI / 2, -Math.PI, true);
+  shape.absarc(EPS, top, EPS, Math.PI, Math.PI / 2, true);
+  shape.absarc(right, top, EPS, Math.PI / 2, 0, true);
+  shape.absarc(right, EPS, EPS, 0, -Math.PI / 2, true);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: depth - radius * 2,
+    bevelEnabled: true,
+    bevelSegments: tiny ? 2 : 8,
+    steps: 1,
+    bevelSize: r,
+    bevelThickness: radius,
+    curveSegments: tiny ? 1 : 3,
+  });
+  geometry.center();
+  return toCreasedNormals(geometry, CREASE_ANGLE);
+}
+
 export function Box({
   size,
   position,
@@ -80,11 +136,11 @@ export function Box({
   roughness?: number;
   map?: THREE.Texture;
 }) {
+  const corner = Math.min(radius, Math.min(...size) / 2);
+  const geometry = sharedBoxGeometry(...size, corner);
   return (
-    <RoundedBox
-      args={size}
-      radius={Math.min(radius, Math.min(...size) / 2)}
-      smoothness={3}
+    <mesh
+      geometry={geometry}
       position={position}
       rotation={rotation}
       castShadow
@@ -96,6 +152,6 @@ export function Box({
         metalness={metalness}
         map={map}
       />
-    </RoundedBox>
+    </mesh>
   );
 }

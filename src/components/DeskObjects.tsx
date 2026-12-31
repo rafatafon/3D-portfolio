@@ -478,7 +478,7 @@ export const Desk = memo(function Desk({
   const textures = useMemo(() => ({ wood: woodTexture() }), []);
   // The monitor shows the desktop the visitor is about to enter: repainted
   // only when the wallpaper, mood (dark Finder chrome), or language changes.
-  const { invalidate } = useThree();
+  const { gl, invalidate } = useThree();
   const portrait = useLoader(THREE.ImageLoader, "/images/fredy-portrait.png");
   const screen = useMemo(
     () =>
@@ -528,6 +528,8 @@ export const Desk = memo(function Desk({
           ? Math.min(goal, cm + step)
           : Math.max(goal, cm - step);
       current.current = cm;
+      // The shadow map is only redrawn on request (see StillShadows).
+      gl.shadowMap.needsUpdate = true;
     }
     const rise = deskOffset(cm);
     if (top.current) top.current.position.y = rise;
